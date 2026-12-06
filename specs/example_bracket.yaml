@@ -1,0 +1,64 @@
+project: example_bracket
+revision: "0.1"
+units: mm
+material: "Aluminum 6061-T6"
+general_tolerance: "ISO 2768-m"
+
+parts:
+  - name: base_bracket
+    type: l_bracket
+    dimensions:
+      width: 60.0
+      depth: 40.0
+      height: 50.0
+      thickness: 6.0
+      fillet_radius: 2.0
+    holes:
+      - id: mount_1
+        face: bottom
+        x: 15.0
+        y: 20.0
+        kind: clearance
+        thread: M4
+        fit: medium
+      - id: mount_2
+        face: bottom
+        x: 45.0
+        y: 20.0
+        kind: clearance
+        thread: M4
+        fit: medium
+      - id: side_tap_1
+        face: vertical
+        x: 30.0
+        z: 30.0
+        kind: tapped
+        thread: M5
+
+  - name: mating_spacer
+    type: block
+    dimensions:
+      width: 30.0
+      depth: 20.0
+      height: 8.0
+    holes:
+      - id: spacer_pass_1
+        face: top
+        x: 15.0
+        y: 10.0
+        kind: clearance
+        thread: M5
+        fit: medium
+
+assembly:
+  - part: base_bracket
+    position: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0]
+  # NOTE: Under right-hand-rule Rx(+90 deg), local (x, y, z) -> (x, -z, y).
+  # The draft spec's [15.0, 6.0, 20.0] would place mating_spacer at Y in [-2, 6],
+  # colliding through base_bracket's vertical wall (Y in [0, 6]).
+  # Setting Y=14.0 places mating_spacer at Y in [6, 14] for flush contact at Y=6.0
+  # with coaxial M5 holes at (30, *, 30).
+  - part: mating_spacer
+    position: [15.0, 14.0, 20.0]
+    rotation: [90.0, 0.0, 0.0]

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "headless-cad"
+version = "0.2.2"
+description = "Headless spec-driven Python CAD-as-Code pipeline using build123d / OCCT"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "build123d",
+    "pydantic>=2.0",
+    "pyyaml>=6.0",
+    "ezdxf>=1.3",
+    "svgwrite>=1.4",
+    "reportlab>=4.0",
+    "trimesh>=4.0",
+    "rtree>=1.2",
+    "scipy>=1.11",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+cad-build = "headless_cad.cli:main"
+cad-run = "headless_cad.cli:main_run"
+cad-check-brief = "headless_cad.intake:main"
+cad-inspect-scan = "headless_cad.scan_verify:main"
+cad-doctor = "headless_cad.doctor:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
