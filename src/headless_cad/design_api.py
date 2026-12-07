@@ -74,6 +74,24 @@ class BendSpec:
 
 
 @dataclass
+class FlatCircleCutout:
+    """Circular hole cutout in 1:1 sheet-metal flat-pattern coordinates (mm)."""
+
+    center: tuple[float, float]
+    diameter: float
+
+
+@dataclass
+class FlatSlotCutout:
+    """Obround (stadium) slot cutout in 1:1 sheet-metal flat-pattern coordinates (mm)."""
+
+    center: tuple[float, float]
+    width: float
+    elongation: float
+    angle_deg: float = 0.0
+
+
+@dataclass
 class SheetMetalInfo:
     """Sheet-metal fabrication metadata for a single part."""
 
@@ -81,6 +99,8 @@ class SheetMetalInfo:
     bends: list[BendSpec] = field(default_factory=list)
     width: float | None = None
     flat_outline: list[tuple[float, float]] | None = None
+    flat_circles: list[FlatCircleCutout] = field(default_factory=list)
+    flat_slots: list[FlatSlotCutout] = field(default_factory=list)
 
 
 @dataclass

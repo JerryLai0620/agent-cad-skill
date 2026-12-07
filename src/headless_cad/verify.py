@@ -763,10 +763,6 @@ def _transform_to_axis(
         return Pos(*start)
     if dot_z < -1.0 + 1e-6:
         return Pos(*start) * Rot(180.0, 0.0, 0.0)
-    rot_axis = _cross(z_axis, dz)
-    angle_deg = math.degrees(math.acos(dot_z))
-    # Use Rodrigues / axis-angle via quaternion or sequential? build123d Rot takes Euler X,Y,Z.
-    # Build orthonormal frame: X' = u, Y' = v, Z' = dz -> Matrix or Plane!
     from build123d import Location, Plane, Vector
 
     u, _ = _orthonormal_basis(dz)
@@ -1304,6 +1300,7 @@ def _point_to_segment_2d(
 def check_dfm_gate(
     bundle: DesignBundle,
     bores_by_part: dict[str, list[DetectedBore]],
+    slots_by_part: dict[str, list[DetectedSlot]] | None = None,
 ) -> GateResult:
     """Run v0.2.1 Manufacturing & Process DFM checks (CNC & Sheet Metal)."""
     gate_name = "Gate 4: Process & Sheet Metal DFM"
@@ -1367,6 +1364,11 @@ def check_dfm_gate(
                 else bundle.part_thickness.get(part_name)
             )
             part_bores = bores_by_part.get(part_name, [])
+            part_slots = (
+                slots_by_part.get(part_name, [])
+                if slots_by_part is not None
+                else extract_obround_slots(shape, part_name=part_name)
+            )
             bends = extract_concave_bends(shape, part_name=part_name)
 
             # Filter B-Rep bends to true sheet-metal bends (longer than thickness)
@@ -1420,9 +1422,11 @@ def check_dfm_gate(
                                 },
                             )
                         )
-                    if bend.bend_line_start and bend.bend_line_end:
+                    if not sheet_bends and bend.bend_line_start and bend.bend_line_end:
                         min_req = 2.0 * t + bend.inner_radius
                         for bore in part_bores:
+                            if abs(bore.axis_dir[2]) < 0.95:
+                                continue
                             center_2d = (bore.axis_point[0], bore.axis_point[1])
                             edge_dist = (
                                 _point_to_segment_2d(
@@ -1505,6 +1509,51 @@ def check_dfm_gate(
                                 )
                             )
 
+                    for slot in part_slots:
+                        if abs(_dot(slot.axis_dir, bend.axis_dir)) > 0.95:
+                            continue
+                        half_e = 0.5 * slot.elongation_mm
+                        end_a = (
+                            slot.center[0] - half_e * slot.slot_dir[0],
+                            slot.center[1] - half_e * slot.slot_dir[1],
+                            slot.center[2] - half_e * slot.slot_dir[2],
+                        )
+                        end_b = (
+                            slot.center[0] + half_e * slot.slot_dir[0],
+                            slot.center[1] + half_e * slot.slot_dir[1],
+                            slot.center[2] + half_e * slot.slot_dir[2],
+                        )
+                        dist_line = min(
+                            _skew_axis_distance(
+                                end_a, slot.axis_dir, bend.axis_point, bend.axis_dir
+                            ),
+                            _skew_axis_distance(
+                                end_b, slot.axis_dir, bend.axis_point, bend.axis_dir
+                            ),
+                        )
+                        edge_dist = dist_line - 0.5 * slot.width
+                        if edge_dist < min_req - 1e-2:
+                            findings.append(
+                                Finding(
+                                    gate=gate_name,
+                                    severity="WARNING",
+                                    message=(
+                                        f"Slot {slot.width:.2f}x{slot.slot_length:.2f} mm on "
+                                        f"'{part_name}' at {slot.center} is too close to bend "
+                                        f"({edge_dist:.2f} mm < 2*t + R = {min_req:.2f} mm); "
+                                        "risk of slot deformation."
+                                    ),
+                                    details={
+                                        "code": "SHEET_METAL_HOLE_NEAR_BEND",
+                                        "part": part_name,
+                                        "feature": "slot",
+                                        "center": slot.center,
+                                        "edge_to_bend_mm": round(edge_dist, 3),
+                                        "required_mm": round(min_req, 3),
+                                    },
+                                )
+                            )
+
     if not findings:
         findings.append(
             Finding(
@@ -1578,7 +1627,24 @@ def run_bundle_verification(
             scan_translation=bundle.scan_translation,
         )
 
-    gate4 = check_dfm_gate(bundle, bores_by_part)
+    slots_by_part: dict[str, list[DetectedSlot]] = {name: [] for name in bundle.parts}
+    for s_dict in gate1.metadata.get("detected_slots", []):
+        p_name = s_dict.get("part_name")
+        if p_name in slots_by_part:
+            slots_by_part[p_name].append(
+                DetectedSlot(
+                    part_name=p_name,
+                    width=float(s_dict["width"]),
+                    slot_length=float(s_dict["slot_length"]),
+                    elongation_mm=float(s_dict["elongation_mm"]),
+                    center=tuple(s_dict["center"]),
+                    axis_dir=tuple(s_dict["axis_dir"]),
+                    slot_dir=tuple(s_dict["slot_dir"]),
+                    axial_span_mm=float(s_dict["axial_span_mm"]),
+                )
+            )
+
+    gate4 = check_dfm_gate(bundle, bores_by_part, slots_by_part=slots_by_part)
 
     all_passed = (
         gate1.passed

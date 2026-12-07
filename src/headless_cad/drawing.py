@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -15,12 +16,17 @@ from reportlab.pdfgen import canvas as rl_canvas
 
 from headless_cad.builder import BuildResult
 from headless_cad.schema import CadSpec, HoleSpec
-from headless_cad.standards import infer_clearance_thread, match_standard_diameter
+from headless_cad.standards import (
+    infer_clearance_thread,
+    match_standard_diameter_for_process,
+)
 from headless_cad.verify import (
     BORE_TOLERANCE_MM,
     DetectedBore,
+    DetectedSlot,
     VerificationReport,
     extract_cylindrical_bores,
+    extract_obround_slots,
 )
 
 if TYPE_CHECKING:
@@ -401,14 +407,41 @@ def _describe_bore_for_bundle(
             if h.functional_bore:
                 return f"Ø{bore.diameter:.2f} (functional)"
 
-    # 3. Infer ISO 273 classification from B-Rep diameter
-    matches = match_standard_diameter(bore.diameter, tolerance=BORE_TOLERANCE_MM)
+    # 3. Infer ISO 273 / process-aware classification from B-Rep diameter
+    matches = match_standard_diameter_for_process(
+        bore.diameter,
+        process=bundle.process,
+        tolerance=BORE_TOLERANCE_MM,
+        clearance_oversize_pct=bundle.clearance_oversize_pct,
+    )
     if matches:
         return f"Ø{bore.diameter:.2f} ({matches[0]})"
     clr = infer_clearance_thread(bore.diameter, tolerance=BORE_TOLERANCE_MM)
     if clr:
         return f"Ø{bore.diameter:.2f} ({clr} clr)"
     return f"Ø{bore.diameter:.2f}"
+
+
+def _describe_slot_for_bundle(
+    slot: DetectedSlot,
+    bundle: DesignBundle,
+) -> str:
+    matches = match_standard_diameter_for_process(
+        slot.width,
+        process=bundle.process,
+        tolerance=BORE_TOLERANCE_MM,
+        clearance_oversize_pct=bundle.clearance_oversize_pct,
+    )
+    tag = ""
+    if matches:
+        short = (
+            matches[0]
+            .replace(" clearance (", " ")
+            .replace(")", "")
+            .replace(" clearance", " clr")
+        )
+        tag = f" ({short})"
+    return f"Slot {slot.width:.1f}x{slot.slot_length:.1f}{tag}"
 
 
 def _format_datum_coords(
@@ -419,6 +452,21 @@ def _format_datum_coords(
     dy = bore.axis_point[1] - bb_min[1]
     dz = bore.axis_point[2] - bb_min[2]
     ax, ay, az = abs(bore.axis_dir[0]), abs(bore.axis_dir[1]), abs(bore.axis_dir[2])
+    if az >= ax and az >= ay:
+        return f"X={dx:.1f}, Y={dy:.1f}"
+    if ay >= ax and ay >= az:
+        return f"X={dx:.1f}, Z={dz:.1f}"
+    return f"Y={dy:.1f}, Z={dz:.1f}"
+
+
+def _format_slot_datum_coords(
+    slot: DetectedSlot,
+    bb_min: tuple[float, float, float],
+) -> str:
+    dx = slot.center[0] - bb_min[0]
+    dy = slot.center[1] - bb_min[1]
+    dz = slot.center[2] - bb_min[2]
+    ax, ay, az = abs(slot.axis_dir[0]), abs(slot.axis_dir[1]), abs(slot.axis_dir[2])
     if az >= ax and az >= ay:
         return f"X={dx:.1f}, Y={dy:.1f}"
     if ay >= ax and ay >= az:
@@ -668,7 +716,7 @@ def build_assembly_sheet(
         units=bundle.units,
         scale=scale,
         verification_report=verification_report,
-        sheet_title="ASSEMBLY (1/N)",
+        sheet_title=f"ASSEMBLY (1/{1 + len(bundle.parts)})",
         process=bundle.process,
         surface_finish=bundle.surface_finish,
         edge_break=bundle.edge_break,
@@ -700,6 +748,10 @@ def build_assembly_sheet(
             for idx, bore in enumerate(bores, start=1):
                 desc = _describe_bore_for_bundle(p_name, bore, bundle)
                 schedule_lines.append(f"{p_name}.H{idx}: {desc}")
+            slots = extract_obround_slots(p_solid, part_name=p_name)
+            for idx, slot in enumerate(slots, start=1):
+                desc = _describe_slot_for_bundle(slot, bundle)
+                schedule_lines.append(f"{p_name}.S{idx}: {desc}")
 
     _add_schedule_box(
         sheet,
@@ -733,6 +785,40 @@ def _draw_bore_crosshairs(
         cx = origin_x + (u - view.min_x) * scale
         cy = origin_y + (v - view.min_y) * scale
         arm = max(2.2, (0.5 * bore.diameter + 1.5) * scale)
+        sheet.lines.append(Line2D((cx - arm, cy), (cx + arm, cy), "CENTERLINE"))
+        sheet.lines.append(Line2D((cx, cy - arm), (cx, cy + arm), "CENTERLINE"))
+        sheet.texts.append(
+            Text2D(
+                position=(cx + arm + 0.8, cy + 1.0),
+                text=label,
+                height_mm=2.4,
+                layer="DIMENSIONS",
+                bold=True,
+            )
+        )
+
+
+def _draw_slot_crosshairs(
+    sheet: DrawingSheet,
+    view: ProjectedView,
+    origin_x: float,
+    origin_y: float,
+    scale: float,
+    labeled_slots: list[tuple[str, DetectedSlot]],
+) -> None:
+    """Draw center crosshairs and S1/S2 labels on views perpendicular to an obround slot axis."""
+    for label, slot in labeled_slots:
+        dot_z = abs(
+            slot.axis_dir[0] * view.z_cam[0]
+            + slot.axis_dir[1] * view.z_cam[1]
+            + slot.axis_dir[2] * view.z_cam[2]
+        )
+        if dot_z < 0.985:
+            continue
+        u, v = view.project_point(slot.center)
+        cx = origin_x + (u - view.min_x) * scale
+        cy = origin_y + (v - view.min_y) * scale
+        arm = max(2.2, (0.5 * slot.slot_length + 1.5) * scale)
         sheet.lines.append(Line2D((cx - arm, cy), (cx + arm, cy), "CENTERLINE"))
         sheet.lines.append(Line2D((cx, cy - arm), (cx, cy + arm), "CENTERLINE"))
         sheet.texts.append(
@@ -781,14 +867,21 @@ def build_part_detail_sheet(
     _add_vertical_dim(sheet, ty0, ty0 + top.height * scale, tx0, tx0 - 10.0, top.height)
     _add_horizontal_dim(sheet, rx0, rx1, ry0, ry0 - 11.0, right.width)
 
-    # Extract and sort B-Rep bores deterministically for H1, H2... crosshairs + datum coords
+    # Extract and sort B-Rep bores & obround slots deterministically for H1/S1 crosshairs + datum coords
     raw_bores = extract_cylindrical_bores(part_solid, part_name=part_name)
     raw_bores.sort(key=lambda b: (b.axis_point[0], b.axis_point[1], b.axis_point[2]))
     labeled_bores = [(f"H{idx}", bore) for idx, bore in enumerate(raw_bores, start=1)]
 
+    raw_slots = extract_obround_slots(part_solid, part_name=part_name)
+    raw_slots.sort(key=lambda s: (s.center[0], s.center[1], s.center[2]))
+    labeled_slots = [(f"S{idx}", slot) for idx, slot in enumerate(raw_slots, start=1)]
+
     _draw_bore_crosshairs(sheet, front, fx0, fy0, scale, labeled_bores)
     _draw_bore_crosshairs(sheet, top, tx0, ty0, scale, labeled_bores)
     _draw_bore_crosshairs(sheet, right, rx0, ry0, scale, labeled_bores)
+    _draw_slot_crosshairs(sheet, front, fx0, fy0, scale, labeled_slots)
+    _draw_slot_crosshairs(sheet, top, tx0, ty0, scale, labeled_slots)
+    _draw_slot_crosshairs(sheet, right, rx0, ry0, scale, labeled_slots)
 
     # Thickness note (Section 5.2 item 18)
     sm_info = bundle.sheet_metal.get(part_name)
@@ -842,6 +935,10 @@ def build_part_detail_sheet(
     for label, bore in labeled_bores:
         desc = _describe_bore_for_bundle(part_name, bore, bundle)
         datum_str = _format_datum_coords(bore, bb_min)
+        hole_lines.append(f"{label}: {desc} @ {datum_str}")
+    for label, slot in labeled_slots:
+        desc = _describe_slot_for_bundle(slot, bundle)
+        datum_str = _format_slot_datum_coords(slot, bb_min)
         hole_lines.append(f"{label}: {desc} @ {datum_str}")
     if not hole_lines:
         hole_lines.append("No cylindrical holes on this part.")
@@ -1090,7 +1187,6 @@ def export_sheet_metal_flat_dxf(
         msp.add_lwpolyline(
             sm_info.flat_outline, close=True, dxfattribs={"layer": "CUT_OUTLINE"}
         )
-        y_cursor = 0.0
         for idx, bend in enumerate(sm_info.bends, start=1):
             if bend.bend_line_start and bend.bend_line_end:
                 msp.add_line(
@@ -1100,15 +1196,19 @@ def export_sheet_metal_flat_dxf(
                 )
                 mid_x = 0.5 * (bend.bend_line_start[0] + bend.bend_line_end[0])
                 mid_y = 0.5 * (bend.bend_line_start[1] + bend.bend_line_end[1])
+                ba = math.radians(abs(bend.angle_deg)) * (
+                    bend.inner_radius + bend.k_factor * t
+                )
                 msp.add_text(
-                    f"BEND {idx}: {bend.angle_deg:.1f} deg R{bend.inner_radius:.1f}",
+                    f"BEND {idx}: {bend.angle_deg:.1f} deg R{bend.inner_radius:.1f} "
+                    f"(K={bend.k_factor:.2f}, BA={ba:.2f})",
                     height=2.5,
                     dxfattribs={"layer": "TEXT"},
                 ).set_placement((mid_x, mid_y + 1.5))
     else:
         # Compute 1:1 flat length from flange lengths + bend allowance BA = theta*(R + K*t)
         total_len = 0.0
-        bend_positions: list[tuple[float, float, float]] = []
+        bend_positions: list[tuple[float, float, float, float, float]] = []
         if sm_info.bends:
             for idx, bend in enumerate(sm_info.bends):
                 ba = math.radians(abs(bend.angle_deg)) * (
@@ -1119,12 +1219,24 @@ def export_sheet_metal_flat_dxf(
                     if idx == 0:
                         total_len += leg1
                     bend_positions.append(
-                        (total_len + 0.5 * ba, bend.angle_deg, bend.inner_radius)
+                        (
+                            total_len + 0.5 * ba,
+                            bend.angle_deg,
+                            bend.inner_radius,
+                            bend.k_factor,
+                            ba,
+                        )
                     )
                     total_len += ba + leg2
                 else:
                     bend_positions.append(
-                        (total_len + 20.0 + 0.5 * ba, bend.angle_deg, bend.inner_radius)
+                        (
+                            total_len + 20.0 + 0.5 * ba,
+                            bend.angle_deg,
+                            bend.inner_radius,
+                            bend.k_factor,
+                            ba,
+                        )
                     )
                     total_len += 40.0 + ba
         else:
@@ -1132,15 +1244,51 @@ def export_sheet_metal_flat_dxf(
 
         outline = [(0.0, 0.0), (width, 0.0), (width, total_len), (0.0, total_len)]
         msp.add_lwpolyline(outline, close=True, dxfattribs={"layer": "CUT_OUTLINE"})
-        for idx, (y_bend, angle_deg, r_in) in enumerate(bend_positions, start=1):
+        for idx, (y_bend, angle_deg, r_in, k_fac, ba) in enumerate(
+            bend_positions, start=1
+        ):
             msp.add_line(
                 (0.0, y_bend), (width, y_bend), dxfattribs={"layer": "BEND_LINE"}
             )
             msp.add_text(
-                f"BEND {idx}: {angle_deg:.1f} deg R{r_in:.1f}",
+                f"BEND {idx}: {angle_deg:.1f} deg R{r_in:.1f} (K={k_fac:.2f}, BA={ba:.2f})",
                 height=2.5,
                 dxfattribs={"layer": "TEXT"},
             ).set_placement((2.0, y_bend + 1.5))
+
+    # Export 1:1 laser-cut holes & obround slots on CUT_OUTLINE
+    for hole in sm_info.flat_circles:
+        msp.add_circle(
+            hole.center,
+            radius=0.5 * hole.diameter,
+            dxfattribs={"layer": "CUT_OUTLINE"},
+        )
+    for slot in sm_info.flat_slots:
+        cx, cy = slot.center
+        r = 0.5 * slot.width
+        he = 0.5 * slot.elongation
+        rad = math.radians(slot.angle_deg)
+        ca, sa = math.cos(rad), math.sin(rad)
+
+        def _rot_pt(lx: float, ly: float) -> tuple[float, float]:
+            return (cx + lx * ca - ly * sa, cy + lx * sa + ly * ca)
+
+        p1 = _rot_pt(-he, -r)
+        p2 = _rot_pt(he, -r)
+        p3 = _rot_pt(he, r)
+        p4 = _rot_pt(-he, r)
+        # Bulge=1.0 produces exact 180-degree CCW semicircular arcs at both slot ends
+        msp.add_lwpolyline(
+            [
+                (p1[0], p1[1], 0.0, 0.0, 0.0),
+                (p2[0], p2[1], 0.0, 0.0, 1.0),
+                (p3[0], p3[1], 0.0, 0.0, 0.0),
+                (p4[0], p4[1], 0.0, 0.0, 1.0),
+            ],
+            format="xyseb",
+            close=True,
+            dxfattribs={"layer": "CUT_OUTLINE"},
+        )
 
     msp.add_text(
         f"FLAT PATTERN 1:1 - {part_name} (t={t:.2f} mm)",
@@ -1207,8 +1355,9 @@ def generate_bundle_drawings(
 
     if bundle.process == "sheet_metal":
         for p_name, sm_info in bundle.sheet_metal.items():
+            safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", p_name)
             flat_path = export_sheet_metal_flat_dxf(
-                p_name, sm_info, parts_dir / f"{p_name}_flat.dxf"
+                p_name, sm_info, parts_dir / f"{safe_name}_flat.dxf"
             )
             outputs["flat_dxfs"][p_name] = flat_path
 
