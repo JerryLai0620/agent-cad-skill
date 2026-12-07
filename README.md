@@ -36,9 +36,11 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/cad-d
 Run the included demos anytime:
 
 ```bash
-make demo      # Fast 3D-print PCB enclosure (--skip-drawing -> build_pcb/)
-make demo-cnc  # CNC engine mount pair + 3-page 2D engineering drawing (-> build_v2/)
-make test      # Run full 36-test pytest verification suite
+make demo              # Fast 3D-print PCB enclosure (--skip-drawing -> build_pcb/)
+make demo-sheet-metal  # Aluminum 5052-H32 bent bracket + 2D drawing + 1:1 *_flat.dxf (-> build_sm/)
+make demo-sensor       # Scan-free pure-parametric 3DP sensor mount (--skip-drawing -> build_sensor/)
+make demo-cnc          # CNC engine mount pair + 3-page 2D engineering drawing (-> build_v2/)
+make test              # Run full 41-test pytest verification suite
 ```
 
 ---
@@ -67,6 +69,8 @@ mkdir -p .agents/skills/headless-cad && cp SKILL.md .agents/skills/headless-cad/
 ### 1-Sentence Starter Prompt (Copy & Paste)
 
 > Using the `headless-cad` skill, inspect `examples/scans/trial_board.step` with `cad-inspect-scan`, ask me to confirm any missing enclosure dimensions via `cad-check-brief`, then design a split 3D-printable PETG enclosure with a step-lip rabbet and run `cad-run --skip-drawing --strict` so I can review `preview.png`.
+
+> **More Usage Guidelines & Ready-to-Use Prompts**: See [`docs/USAGE_AND_PROMPTS.md`](docs/USAGE_AND_PROMPTS.md) for Clarification-First best practices, DFM guardrails, and **4 bilingual copy-paste prompts** (PCB 3DP enclosure, 5052-H32 sheet-metal bracket, CNC toleranced drawing, and `preview.png` review/iteration patterns).
 
 ---
 
@@ -125,9 +129,11 @@ python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/cad-d
 常用一鍵指令：
 
 ```bash
-make demo      # 一鍵跑通 3D 列印 PCB 保護殼範例（--skip-drawing -> build_pcb/）
-make demo-cnc  # 一鍵跑通 CNC 雙對稱引擎腳＋3 頁 2D 工程圖範例（-> build_v2/）
-make test      # 執行全部 36 項 pytest 驗證
+make demo              # 一鍵跑通 3D 列印 PCB 保護殼範例（--skip-drawing -> build_pcb/）
+make demo-sheet-metal  # 一鍵跑通 Aluminum 5052-H32 鈑金折彎支架＋2D 圖＋1:1 展開 DXF（-> build_sm/）
+make demo-sensor       # 一鍵跑通免掃描檔純參數 3DP 感測器固定座（--skip-drawing -> build_sensor/）
+make demo-cnc          # 一鍵跑通 CNC 雙對稱引擎腳＋3 頁 2D 工程圖範例（-> build_v2/）
+make test              # 執行全部 41 項 pytest 驗證
 ```
 
 ### 掛載到 AI Agent（Claude Code / Cursor / Antigravity）
@@ -142,6 +148,8 @@ make test      # 執行全部 36 項 pytest 驗證
 
 > 請使用 `headless-cad` skill，先用 `cad-inspect-scan` 探測 `examples/scans/trial_board.step` 的尺寸與孔位，若有未確認的壁厚、鎖附方式或接口餘量請先用 `cad-check-brief` 向我確認，接著建立附階梯止口的上下分體 PETG 外殼並執行 `cad-run --skip-drawing --strict` 產出 `preview.png` 讓我審核。
 
+> **完整使用規範與 4 組實戰 Prompt**：詳見 [**`docs/USAGE_AND_PROMPTS.md`**](docs/USAGE_AND_PROMPTS.md)（包含 Clarification-First 提問觸發原則、常見防呆與 DFM 規則速查，以及 PCB 外殼／鈑金折彎／CNC 工程圖／看 `preview.png` 監工迭代的中英文示範句型）。
+
 ### 匯入 SolidWorks（FeatureWorks）與 FreeCAD
 
 每次執行 `cad-run` 皆會同時輸出總裝 `<out>/<project>.step` 與單件 `<out>/parts/<part_name>.step`（B-Rep AP214 格式）：
@@ -152,16 +160,20 @@ make test      # 執行全部 36 項 pytest 驗證
 ### 專案目錄結構
 
 ```text
-├── Makefile                   # make setup / demo / demo-cnc / doctor / test / clean
-├── SKILL.md                   # 跨 Harness Agent Skill 規範與 4 階段工作流
-├── docs/assets/               # README 展示預覽圖與 2D 工程圖 PNG
+├── Makefile                       # make setup / demo / demo-sheet-metal / demo-sensor / demo-cnc / test
+├── SKILL.md                       # 跨 Harness Agent Skill 規範與 4 階段工作流
+├── docs/
+│   ├── USAGE_AND_PROMPTS.md       # 使用規範、DFM 防呆速查與 4 組中英文示範 Prompt
+│   └── assets/                    # README 展示預覽圖與 2D 工程圖 PNG
 ├── examples/
-│   ├── engine_mount_pair.py   # CNC 雙對稱 Loft 引擎腳避障範例
-│   ├── pcb_enclosure.py       # 基於 trial_board.step 之階梯止口 3D 列印外殼
-│   └── scans/                 # 合成引擎室掃描與參考 PCB STEP 檔
-├── specs/example_bracket.yaml # v0.1 聲明式 YAML 規格範例
-├── src/headless_cad/          # 核心建模、四道質檢閘門、出圖、預覽與 CLI
-├── tests/                     # 36 項單元與端到端 pytest 測試
+│   ├── engine_mount_pair.py       # CNC 雙對稱 Loft 引擎腳避障＋多頁 2D 工程圖範例
+│   ├── pcb_enclosure.py           # 基於 trial_board.step 之階梯止口 3D 列印外殼
+│   ├── sheet_metal_bracket.py     # Aluminum 5052-H32 鈑金折彎支架＋一圓一腰＋1:1 展開 DXF
+│   ├── sensor_mount_3dp.py        # 無外部 STEP 檔之純參數免支撐 3DP 感測器固定座
+│   └── scans/                     # 合成引擎室掃描與參考 PCB STEP 檔
+├── specs/example_bracket.yaml     # v0.1 聲明式 YAML 規格範例
+├── src/headless_cad/              # 核心建模、四道質檢閘門、出圖、預覽與 CLI
+├── tests/                         # 41 項單元與端到端 pytest 測試
 └── handoff/02_EXECUTION_LOG.md
 ```
 
