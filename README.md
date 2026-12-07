@@ -68,9 +68,9 @@ mkdir -p .agents/skills/headless-cad && cp SKILL.md .agents/skills/headless-cad/
 
 ### 1-Sentence Starter Prompt (Copy & Paste)
 
-> Using the `headless-cad` skill, inspect `examples/scans/trial_board.step` with `cad-inspect-scan`, ask me to confirm any missing enclosure dimensions via `cad-check-brief`, then design a split 3D-printable PETG enclosure with a step-lip rabbet and run `cad-run --skip-drawing --strict` so I can review `preview.png`.
+> Design a slim, 3D-printable split PETG enclosure for `examples/scans/trial_board.step` with an alignment lip—ask me about any missing dimensions first, then show me a preview image.
 
-> **More Usage Guidelines & Ready-to-Use Prompts**: See [`docs/USAGE_AND_PROMPTS.md`](docs/USAGE_AND_PROMPTS.md) for Clarification-First best practices, DFM guardrails, and **4 bilingual copy-paste prompts** (PCB 3DP enclosure, 5052-H32 sheet-metal bracket, CNC toleranced drawing, and `preview.png` review/iteration patterns).
+> **More Everyday Prompts & Usage Guide**: See [`docs/USAGE_AND_PROMPTS.md`](docs/USAGE_AND_PROMPTS.md) for natural 1–2 sentence starter prompts (PCB 3DP case, parametric sensor mount, 5052-H32 sheet-metal bracket, CNC drawing, and visual review iteration) plus a quick Clarification-First dialogue example.
 
 ---
 
@@ -144,11 +144,11 @@ make test              # 執行全部 41 項 pytest 驗證
 - **Cursor**：`mkdir -p .cursor/skills/headless-cad && cp SKILL.md .cursor/skills/headless-cad/SKILL.md`（或複製到 `.cursor/rules/headless-cad.mdc`）
 - **Antigravity**：`mkdir -p .agents/skills/headless-cad && cp SKILL.md .agents/skills/headless-cad/SKILL.md`（或直接開啟本 Repo 工作區即可自動讀取）
 
-#### 一句話開箱即用範例 Prompt（直接複製貼上）
+#### 一句話開箱即用範例 Prompt（直接複製貼上，不用記任何指令）
 
-> 請使用 `headless-cad` skill，先用 `cad-inspect-scan` 探測 `examples/scans/trial_board.step` 的尺寸與孔位，若有未確認的壁厚、鎖附方式或接口餘量請先用 `cad-check-brief` 向我確認，接著建立附階梯止口的上下分體 PETG 外殼並執行 `cad-run --skip-drawing --strict` 產出 `preview.png` 讓我審核。
+> 幫我幫 `examples/scans/trial_board.step` 這塊電路板畫一個上下分體、附止口的 PETG 3D 列印保護殼，有缺的尺寸先問我，畫好給我看預覽圖。
 
-> **完整使用規範與 4 組實戰 Prompt**：詳見 [**`docs/USAGE_AND_PROMPTS.md`**](docs/USAGE_AND_PROMPTS.md)（包含 Clarification-First 提問觸發原則、常見防呆與 DFM 規則速查，以及 PCB 外殼／鈑金折彎／CNC 工程圖／看 `preview.png` 監工迭代的中英文示範句型）。
+> **更多大白話示範 Prompt 與對話範例**：詳見 [**`docs/USAGE_AND_PROMPTS.md`**](docs/USAGE_AND_PROMPTS.md)（收錄 PCB 外殼、純參數 3DP 固定座、鈑金折彎支架、CNC 工程圖與看預覽圖監工修改的 1～2 句懶人開局句型，以及可展開的完整參數版）。
 
 ### 匯入 SolidWorks（FeatureWorks）與 FreeCAD
 
